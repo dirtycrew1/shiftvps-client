@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>ShiftVPS updates</title><item><title>ShiftVPS 0.1.23</title><sparkle:version>24</sparkle:version><sparkle:shortVersionString>0.1.23</sparkle:shortVersionString><sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion><enclosure url="https://shiftvps.ru/downloads/shiftvps-0.1.23-macos-amd64.dmg" length="127482045" type="application/octet-stream" sparkle:edSignature="YI+bvjJWIrrZAm5T7N0yS+5o7Cqi0yGnh84+pGHscXUHfTseTYn3ulfI591y2R/u4Ht7MmM2P4XzqI/PNOZoCw==" sparkle:version="24" sparkle:shortVersionString="0.1.23" /></item></channel></rss>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>ShiftVPS updates</title><item><title>ShiftVPS 0.1.24</title><sparkle:version>25</sparkle:version><sparkle:shortVersionString>0.1.24</sparkle:shortVersionString><sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion><enclosure url="https://shiftvps.ru/downloads/shiftvps-0.1.24-macos-amd64.dmg" length="127432263" type="application/octet-stream" sparkle:edSignature="by2n5L440aC/seOTa2BRDr4IAHiQca1qjcpPnGF0x4uHYLEPzca5OiyKKuZKviSIl2WuGdOatX3RVbNNqg3fDw==" sparkle:version="25" sparkle:shortVersionString="0.1.24" /></item></channel></rss>
 <!-- sparkle-signatures:
-edSignature: YOpTJkD1nidVLo/74Kr/kIojrnRU6M9Kia96VLOhGKgSn9PpaFw1Xfu6qO1idnMPy0nAoqg347KMDDgq7qukCA==
+edSignature: Sebyuu2wGL9B6Sd4gvSgh3OvXaUTjtvn/l5fS/wjD4Sf9gALCBSFiEMOG5vRnzpEZ5eD7DYP6ezW+ormAAl6DA==
 length: 691
 -->
