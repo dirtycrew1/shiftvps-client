@@ -14,6 +14,7 @@ import fr.husi.fmt.internal.ChainBean
 import fr.husi.fmt.internal.ProxySetBean
 import fr.husi.fmt.juicity.JuicityBean
 import fr.husi.fmt.mieru.MieruBean
+import fr.husi.fmt.naive.NaiveBean
 import fr.husi.fmt.openconnect.OpenConnectBean
 import fr.husi.fmt.openvpn.OpenVPNBean
 import fr.husi.fmt.shadowquic.ShadowQUICBean
@@ -23,6 +24,7 @@ import fr.husi.fmt.tailscale.TailcatBean
 import fr.husi.fmt.tailscale.TailscaleBean
 import fr.husi.ktx.applyDefaultValues
 import fr.husi.platform.PlatformInfo
+import fr.husi.shiftvps.SHIFT_VPS_MANAGED_GROUP
 import fr.husi.test.HusiKoinTest
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -259,6 +261,38 @@ class ConfigBuilderTest : HusiKoinTest() {
 
             assertEndpointDNS(buildConfig(proxy), "tailscale", SingBoxOptions.DNS_TYPE_TAILSCALE)
         }
+
+    @Test
+    fun `managed Naive tunnel publishes the same FakeIP range to the core and Android route builder`() = runBlocking {
+        DataStore.serviceMode.set(Key.MODE_VPN)
+        DataStore.enableFakeDns.set(true)
+        DataStore.networkStrategy.set(SingBoxOptions.STRATEGY_PREFER_IPV6)
+        DataStore.fakeDNSRange4.set("198.51.100.0/24")
+
+        suspend fun createProfile(groupName: String): ProxyEntity {
+            val group = ProxyGroup(name = groupName).applyDefaultValues()
+            group.id = SagerDatabase.groupDao.createGroup(group)
+            return ProxyEntity(groupId = group.id, userOrder = 1).putBean(
+                NaiveBean().apply {
+                    name = "fixture"
+                    serverAddress = "naive.example.invalid"
+                    serverPort = 443
+                }.applyDefaultValues(),
+            ).also { it.id = SagerDatabase.proxyDao.addProxy(it) }
+        }
+
+        val managed = createProfile(SHIFT_VPS_MANAGED_GROUP)
+        val managedConfig = buildConfig(managed)
+        assertEquals("198.18.0.0/15", managedConfig.metadata.managedFakeIpv4Range)
+        assertEquals(managedConfig.metadata.managedFakeIpv4Range,
+            parseDnsServers(managedConfig)[TAG_DNS_FAKE]?.get("inet4_range")?.jsonPrimitive?.content)
+
+        val manualConfig = buildConfig(createProfile("Manual"))
+        assertEquals("198.51.100.0/24", parseDnsServers(manualConfig)[TAG_DNS_FAKE]?.get("inet4_range")?.jsonPrimitive?.content)
+        assertEquals(null, manualConfig.metadata.managedFakeIpv4Range)
+        assertEquals(null, buildConfig(managed, forTest = true).metadata.managedFakeIpv4Range)
+        assertEquals("198.51.100.0/24", DataStore.fakeDNSRange4.get())
+    }
 
     @Test
     fun `buildConfig should advertise Fake DNS ranges for Tailscale only while Fake DNS is enabled`() =

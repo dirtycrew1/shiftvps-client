@@ -12,6 +12,9 @@ import fr.husi.platform.PlatformInfo
 
 internal const val MANAGED_DIRECT_TAG = "shiftvps-direct"
 internal const val MANAGED_DNS_TAG = "shiftvps-system-dns"
+internal const val SHIFT_VPS_MANAGED_GROUP = "ShiftVPS managed"
+private const val LEGACY_FAKE_IPV4_RANGE = "198.51.100.0/24"
+private const val MANAGED_FAKE_IPV4_RANGE = "198.18.0.0/15"
 internal val MANAGED_DIRECT_SUFFIXES = listOf("ru", "xn--p1ai")
 private val vkDirectSuffixes = listOf("vk.com", "vk.me", "userapi.com")
 private val fcmHosts = listOf("mtalk.google.com", "mtalk4.google.com") + (1..8).map { "alt$it-mtalk.google.com" }
@@ -48,8 +51,8 @@ internal suspend fun applyManagedPolicy(policy: ShiftVpsPolicy) {
     DataStore.mtu.set(1500)
 }
 
-/** The product's direct-route promise is applied after custom JSON merging, not as an editable preference. */
-fun enforceManagedRouting(options: JSONMap, platform: Platform = PlatformInfo.platform) {
+/** Apply the product's routing policy after merging. Return the effective managed FakeIP IPv4 route for Android. */
+fun enforceManagedRouting(options: JSONMap, platform: Platform = PlatformInfo.platform, managedProfile: Boolean = false): String? {
     val route = (options["route"] as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf()
     val rules = (route["rules"] as? List<Any?>).orEmpty().toMutableList()
     val guard = linkedMapOf<String, Any?>("domain_suffix" to MANAGED_DIRECT_SUFFIXES, "action" to "route", "outbound" to MANAGED_DIRECT_TAG)
@@ -123,14 +126,22 @@ fun enforceManagedRouting(options: JSONMap, platform: Platform = PlatformInfo.pl
     val fakeServer = dnsServers.mapNotNull { it as? Map<*, *> }.filter {
         it["type"] == "fakeip" && (it["tag"] as? String)?.isNotBlank() == true
     }.let { servers -> servers.firstOrNull { it["tag"] == "dns-fake" } ?: servers.firstOrNull() }
-    val fakeTag = if (!hasTun) null else (fakeServer?.get("tag") as? String) ?: run {
-        var tag = "shiftvps-fake-dns"
-        while (dnsServers.any { (it as? Map<*, *>)?.get("tag") == tag }) tag += "_"
-        // These are the existing product pools, used only if custom JSON removed the generated server.
-        dnsServers.add(linkedMapOf("type" to "fakeip", "tag" to tag,
-            "inet4_range" to "198.51.100.0/24", "inet6_range" to "2001:2::/48"))
-        tag
+    val effectiveFakeServer = when {
+        !hasTun -> null
+        fakeServer == null -> {
+            var tag = "shiftvps-fake-dns"
+            while (dnsServers.any { (it as? Map<*, *>)?.get("tag") == tag }) tag += "_"
+            val ipv4 = if (managedProfile) MANAGED_FAKE_IPV4_RANGE else LEGACY_FAKE_IPV4_RANGE
+            linkedMapOf("type" to "fakeip", "tag" to tag, "inet4_range" to ipv4, "inet6_range" to "2001:2::/48")
+                .also { dnsServers.add(it) }
+        }
+        managedProfile && fakeServer["inet4_range"] == LEGACY_FAKE_IPV4_RANGE -> {
+            // The old range reuses a cached address after just 253 distinct names.
+            (fakeServer + ("inet4_range" to MANAGED_FAKE_IPV4_RANGE)).also { dnsServers[dnsServers.indexOf(fakeServer)] = it }
+        }
+        else -> fakeServer
     }
+    val fakeTag = effectiveFakeServer?.get("tag") as? String
     dnsServers.add(linkedMapOf("type" to "local", "tag" to MANAGED_DNS_TAG))
     val dnsRules = (dns["rules"] as? List<Any?>).orEmpty().toMutableList()
     dnsRules.removeAll { item ->
@@ -165,4 +176,5 @@ fun enforceManagedRouting(options: JSONMap, platform: Platform = PlatformInfo.pl
     outbounds.add(linkedMapOf("type" to "direct", "tag" to MANAGED_DIRECT_TAG,
         "domain_resolver" to linkedMapOf("server" to MANAGED_DNS_TAG, "strategy" to "prefer_ipv4")))
     options["outbounds"] = outbounds
+    return if (managedProfile) effectiveFakeServer?.get("inet4_range") as? String else null
 }

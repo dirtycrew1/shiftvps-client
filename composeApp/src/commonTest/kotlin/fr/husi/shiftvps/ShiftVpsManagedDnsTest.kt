@@ -12,14 +12,47 @@ import kotlin.test.assertTrue
 
 @Suppress("UNCHECKED_CAST")
 class ShiftVpsManagedDnsTest {
-    private fun base(fake: Boolean = true): JSONMap = mutableMapOf(
+    private fun base(fake: Boolean = true, ipv4Range: String = "198.51.100.0/24"): JSONMap = mutableMapOf(
         "inbounds" to listOf(mapOf("type" to "tun", "tag" to "tun-in")),
         "route" to mapOf("rules" to listOf(mapOf("action" to "hijack-dns", "protocol" to listOf("dns")),
             mapOf("action" to "route", "outbound" to "proxy")), "final" to "proxy"),
         "dns" to mapOf("servers" to if(fake) listOf(mapOf("type" to "fakeip", "tag" to "existing-fake",
-            "inet4_range" to "198.51.100.0/24", "inet6_range" to "2001:2::/48")) else emptyList<Any?>(),
+            "inet4_range" to ipv4Range, "inet6_range" to "2001:2::/48")) else emptyList<Any?>(),
             "rules" to listOf(mapOf("server" to "proxy-dns")), "final" to "proxy-dns"),
     )
+
+    private fun fakeServer(options: JSONMap): Map<String, Any?>? =
+        ((options["dns"] as Map<*, *>)["servers"] as List<Map<String, Any?>>).singleOrNull { it["type"] == "fakeip" }
+
+    @Test
+    fun `managed TUN expands legacy FakeIP pool and its missing-server fallback`() {
+        val legacy = base()
+        val fallback = base(fake = false)
+        for (options in listOf(legacy, fallback)) {
+            assertEquals("198.18.0.0/15", enforceManagedRouting(options, managedProfile = true))
+            val once = options.toString()
+            enforceManagedRouting(options, managedProfile = true)
+            assertEquals(once, options.toString())
+            assertEquals("198.18.0.0/15", fakeServer(options)?.get("inet4_range"))
+            assertEquals("2001:2::/48", fakeServer(options)?.get("inet6_range"))
+            assertEquals(fakeServer(options)?.get("tag"), dnsServer(options, "example.ru", "A", "tun-in"))
+        }
+    }
+
+    @Test
+    fun `unmanaged and explicit ranges are not migrated and probes do not get FakeIP`() {
+        val unmanaged = base()
+        assertEquals(null, enforceManagedRouting(unmanaged))
+        assertEquals("198.51.100.0/24", fakeServer(unmanaged)?.get("inet4_range"))
+
+        val custom = base(ipv4Range = "198.19.0.0/16")
+        assertEquals("198.19.0.0/16", enforceManagedRouting(custom, managedProfile = true))
+        assertEquals("198.19.0.0/16", fakeServer(custom)?.get("inet4_range"))
+
+        val probe = base(fake = false).also { it.remove("inbounds") }
+        assertEquals(null, enforceManagedRouting(probe, managedProfile = true))
+        assertEquals(null, fakeServer(probe))
+    }
 
     /** DNS matching uses the request's real inbound/type; it does not assume every query is TUN. */
     private fun dnsServer(options: JSONMap, name: String, type: String, inbound: String): String? {

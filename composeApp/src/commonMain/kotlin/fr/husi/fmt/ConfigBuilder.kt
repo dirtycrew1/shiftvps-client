@@ -98,6 +98,7 @@ import fr.husi.ktx.toJsonMapKxs
 import fr.husi.logLevelString
 import fr.husi.platform.PlatformInfo
 import fr.husi.repository.resolveRepository
+import fr.husi.shiftvps.SHIFT_VPS_MANAGED_GROUP
 import fr.husi.shiftvps.enforceManagedRouting
 import io.github.xchacha20_poly1305.kpuri.Url
 import kotlinx.coroutines.flow.first
@@ -227,6 +228,7 @@ class ConfigMetadata(
     val tagToID: Map<String, Long>,
     val trafficGraph: Map<String, TrafficNode> = emptyMap(),
     val ruleApps: RuleApps = RuleApps(),
+    val managedFakeIpv4Range: String? = null,
 ) {
     data class IndexEntity(val chain: LinkedHashMap<Int, ProxyEntity>)
 }
@@ -538,12 +540,12 @@ suspend fun buildConfig(
     val directDNSGroup = DNSServerGroup(TAG_DNS_DIRECT, directDNS.size)
     val fakeDNSGroup = DNSServerGroup(TAG_DNS_FAKE, 1)
     val preResolveDomains = PreResolveDomains(directDNSGroup)
-    val outboundDnsByGroup = if (forTest) {
-        emptyMap()
-    } else {
-        SagerDatabase.groupDao.allGroups().first().mapNotNull { group ->
-            group.outboundDns?.blankAsNull()?.let { group.id to it }
-        }.toMap()
+    val profileGroups = if (forTest) emptyList() else SagerDatabase.groupDao.allGroups().first()
+    val outboundDnsByGroup = profileGroups.mapNotNull { group ->
+        group.outboundDns?.blankAsNull()?.let { group.id to it }
+    }.toMap()
+    val managedProfile = proxy.requireBean() is NaiveBean && profileGroups.any { group ->
+        group.id == proxy.groupId && group.name == SHIFT_VPS_MANAGED_GROUP
     }
 
     fun addServerDomains(entity: ProxyEntity) {
@@ -1774,8 +1776,8 @@ suspend fun buildConfig(
             optionsToMerge.blankAsNull()?.toJsonMapKxs()?.let { jsonMap ->
                 mergeJson(jsonMap, this)
             }
-            enforceManagedRouting(this)
         }
+        val managedFakeIpv4Range = enforceManagedRouting(optionsMap, managedProfile = managedProfile)
         ConfigBuildResult(
             kxs.encodeToString(optionsMap.toJsonElementKxs()),
             ConfigMetadata(
@@ -1786,6 +1788,7 @@ suspend fun buildConfig(
                 tagToID = tagToID,
                 trafficGraph = trafficGraph,
                 ruleApps = RuleApps(ruleAppPackageNames, ruleAppPackageNameRegexes),
+                managedFakeIpv4Range = managedFakeIpv4Range,
             ),
         )
     }

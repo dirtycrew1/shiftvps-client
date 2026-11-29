@@ -72,7 +72,6 @@ import kotlin.time.TimeSource
 
 class ShiftVpsController : AutoCloseable, ShiftVpsAccountActions {
     companion object {
-        private const val MANAGED_GROUP = "ShiftVPS managed"
         private const val FOREGROUND_REFRESH_GAP_MS = 30_000L
         private const val HEALTH_INTERVAL_MS = 60_000L
         private const val NETWORK_SETTLE_MS = 4_000L
@@ -971,16 +970,16 @@ class ShiftVpsController : AutoCloseable, ShiftVpsAccountActions {
     }
 
     private suspend fun managedGroup(): ProxyGroup = SagerDatabase.groupDao.allGroups().first()
-        .firstOrNull { it.name == MANAGED_GROUP }
-        ?: GroupManager.createGroup(ProxyGroup(name = MANAGED_GROUP))
+        .firstOrNull { it.name == SHIFT_VPS_MANAGED_GROUP }
+        ?: GroupManager.createGroup(ProxyGroup(name = SHIFT_VPS_MANAGED_GROUP))
 
     private suspend fun managedProfiles(): List<ProxyEntity> {
-        val group = SagerDatabase.groupDao.allGroups().first().firstOrNull { it.name == MANAGED_GROUP } ?: return emptyList()
+        val group = SagerDatabase.groupDao.allGroups().first().firstOrNull { it.name == SHIFT_VPS_MANAGED_GROUP } ?: return emptyList()
         return SagerDatabase.proxyDao.getByGroup(group.id).first().filter { isManagedProfileCompatible(it) }
     }
 
     private suspend fun clearManagedProfiles() {
-        SagerDatabase.groupDao.allGroups().first().filter { it.name == MANAGED_GROUP }.forEach { GroupManager.deleteGroup(it.id) }
+        SagerDatabase.groupDao.allGroups().first().filter { it.name == SHIFT_VPS_MANAGED_GROUP }.forEach { GroupManager.deleteGroup(it.id) }
         DataStore.selectedProxy.set(0L)
     }
 

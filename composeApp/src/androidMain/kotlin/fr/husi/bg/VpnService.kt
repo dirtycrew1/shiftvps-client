@@ -123,6 +123,8 @@ class VpnService : BaseVpnService(),
 
     fun startVpn(): Int {
         // address & route & MTU ...... use GUI config
+        val proxy = data.proxy!!
+        val metadata = proxy.metadata
         val sessionName = DataStore.vpnSessionName.getBlocking().trim().blankAsNull()
             ?: runBlocking { resolveRepository().getString(Res.string.app_name) }
         val builder = Builder().setConfigureIntent(resolveAndroidRepository().configureIntent(this))
@@ -158,9 +160,10 @@ class VpnService : BaseVpnService(),
                 builder.addRoute(address, prefixLength)
             }
             val fakeDNSRange4 by lazy {
-                DataStore.fakeDNSRange4.getBlocking().blankAsNull()?.let {
-                    Subnet.fromString(it)
-                }
+                // With LAN bypass, the benchmark range is not in the public route list.
+                // Match the effective pool emitted to the same core instance.
+                (metadata.managedFakeIpv4Range ?: DataStore.fakeDNSRange4.getBlocking().blankAsNull())
+                    ?.let { Subnet.fromString(it) }
             }
             val fakeDNSRange6 by lazy {
                 DataStore.fakeDNSRange6.getBlocking().blankAsNull()?.let {
@@ -216,7 +219,7 @@ class VpnService : BaseVpnService(),
         // app route
         val packageName = packageName
         val proxyApps = DataStore.proxyApps.getBlocking()
-        val profile = data.proxy!!.profile
+        val profile = proxy.profile
         val managedDirectApps = requiredDirectAndroidPackages + installedGamingPackages(packageManager) + managedAndroidPackagesForProfile(
             managedAndroidRoutingSnapshot.getBlocking(), profile.id, profile.groupId,
             runBlocking { isManagedProfileCompatible(profile) },
@@ -231,7 +234,6 @@ class VpnService : BaseVpnService(),
         if (shouldWarnManagedAndroidLockdown(Build.VERSION.SDK_INT, lockdownEnabled, hasInstalledManagedApps)) {
             showToast(runBlocking { resolveRepository().getString(Res.string.shiftvps_android_lockdown_notice) }, long = true)
         }
-        val metadata = data.proxy!!.metadata
         val needBypassRootUid = metadata.trafficProfiles.any {
             it.hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
         }
