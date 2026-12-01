@@ -1,6 +1,5 @@
 package fr.husi.repository
 
-import fr.husi.CORE_SOCKET_NAME
 import fr.husi.CertProvider
 import fr.husi.PLUGIN_CA_FILE
 import fr.husi.Key
@@ -43,7 +42,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -60,7 +58,6 @@ import java.io.File
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 data class CoreHostState(
@@ -736,25 +733,7 @@ internal class CoreHostController(
         val binary = resolveCoreBinary()
             ?: throw IOException("husi-core binary not found (looked in: ${describeHusiCoreSearchLocations()})")
 
-        // The host owns the socket file: it refuses to start on one another
-        // host still answers on, and clears it otherwise.
-        val socketPath = coreRunDir.resolve(CORE_SOCKET_NAME)
-
-        val command = listOf(
-            binary.absolutePath,
-            "session",
-            "--dir",
-            coreRunDir.absolutePath,
-            "--socket",
-            socketPath.absolutePath,
-        )
-        Logs.i("starting core host: ${command.joinToString(" ")}")
-
-        val process = ProcessBuilder(command)
-            .directory(coreRunDir)
-            .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
+        val process = startCoreSession(binary, coreRunDir, repository.sessionSocketBasePath)
 
         sessionProcess = process
         sessionStdin = process.outputStream
@@ -778,17 +757,8 @@ internal class CoreHostController(
     }
 
     private suspend fun waitForHostReady() {
-        var delayDuration = 50.milliseconds
-        val deadline = System.nanoTime() + HOST_READY_TIMEOUT.inWholeNanoseconds
-        while (System.nanoTime() < deadline) {
-            if (sessionProcess?.isAlive != true) {
-                throw IOException("husi-core session exited before becoming ready")
-            }
-            if (probeHost()) return
-            delay(delayDuration)
-            delayDuration = (delayDuration * 2).coerceAtMost(500.milliseconds)
-        }
-        throw IOException("timed out waiting for husi-core session on $socketBasePath")
+        val process = checkNotNull(sessionProcess)
+        waitForCoreSession(process, coreClient, socketBasePath)
     }
 
     private suspend fun probeHost(): Boolean {
@@ -906,7 +876,6 @@ internal class CoreHostController(
 
         const val API_VERSION = 4
 
-        private val HOST_READY_TIMEOUT = 15.seconds
 
         /**
          * How long a stop may take before the session host is considered
@@ -1014,7 +983,7 @@ internal fun describeHusiCoreSearchLocations(): String {
 /**
  * Packaged-install sibling of the launcher / app tree (not the dev build dir).
  */
-private fun resolvePackagedCoreSibling(fileName: String): File? {
+internal fun resolvePackagedCoreSibling(fileName: String): File? {
     val launcher = fr.husi.resolvePackagedLauncherExecutable()
     if (launcher != null) {
         val sibling = launcher.parentFile?.resolve(fileName)

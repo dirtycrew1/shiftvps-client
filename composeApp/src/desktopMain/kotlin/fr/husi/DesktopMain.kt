@@ -41,6 +41,7 @@ import fr.husi.ktx.invariantDirectoryPathString
 import fr.husi.ktx.sha256Hex
 import fr.husi.platform.PlatformInfo
 import fr.husi.repository.DesktopRepository
+import fr.husi.repository.checkInstalledCore
 import fr.husi.repository.resolveDesktopRepository
 import fr.husi.resources.Res
 import fr.husi.resources.app_name
@@ -69,6 +70,16 @@ const val APP_NAME = "ru.shiftvps.client"
 
 fun main(args: Array<String>) {
     configureNucleusAppIdentity()
+    if (args.lastOrNull() == "--check-core") {
+        try {
+            runBlocking { checkInstalledCore() }
+            println("ShiftVPS core check passed.")
+            exitProcess(0)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            exitProcess(1)
+        }
+    }
     DesktopMain(args).main(args)
     // Library threads that are not daemons would otherwise keep a finished command alive.
     exitProcess(0)
@@ -403,16 +414,9 @@ class DesktopMain(
 }
 
 private fun warnCoreHostFailureAndExit(error: Exception): Nothing {
-    val title = "Failed to start core host"
-    val message = buildString {
-        appendLine("Husi could not start the out-of-process core host (husi-core).")
-        appendLine()
-        appendLine("Build it with: make core_desktop")
-        appendLine("or install a package that bundles husi-core next to the launcher.")
-        appendLine()
-        appendLine("Error: ${error.message ?: error::class.simpleName}")
-    }.trimEnd()
-    System.err.println("$title: $message")
+    val title = "ShiftVPS"
+    val message = "Не удалось запустить ShiftVPS. Попробуйте открыть приложение ещё раз. " +
+        "Если ошибка повторится, обратитесь в поддержку."
     System.err.println(error.stackTraceToString())
     try {
         showSelectableMessageDialog(message, title, JOptionPane.ERROR_MESSAGE)

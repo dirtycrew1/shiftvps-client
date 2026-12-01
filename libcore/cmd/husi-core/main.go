@@ -163,7 +163,7 @@ func newSessionCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&options.WorkingDir, "dir", "", "working directory for the session")
-	flags.StringVar(&options.SocketPath, "socket", "", "gRPC socket path (default: <dir>/"+sessionSocketName+")")
+	flags.StringVar(&options.SocketPath, "socket", "", "gRPC socket or session pipe path (default: <dir>/"+sessionSocketName+")")
 	common.Must(command.MarkFlagRequired("dir"))
 	return command
 }
@@ -174,11 +174,6 @@ func runSession(ctx context.Context, options daemonhost.SessionOptions) error {
 		return E.Cause(err, "resolve working directory")
 	}
 	options.WorkingDir = absDir
-	if options.SocketPath == "" {
-		options.SocketPath = filepath.Join(absDir, sessionSocketName)
-	} else if !filepath.IsAbs(options.SocketPath) {
-		options.SocketPath = filepath.Join(absDir, options.SocketPath)
-	}
 	options.Version = version
 
 	log.Info("starting session host dir=", absDir, " socket=", options.SocketPath)

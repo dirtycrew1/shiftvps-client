@@ -169,10 +169,6 @@ Section "$(InstallSectionName)"
     File "/oname=${APP_NAME}.exe" "__HUSI_LAUNCHER_FILE__"
     File "/oname=husi-core.exe" "__HUSI_CORE_FILE__"
     File "/oname=__HUSI_CORE_LIBRARY_NAME__" "__HUSI_CORE_LIBRARY_FILE__"
-    ; Releases before husi-core became a single binary shipped its Go core as this DLL.
-    ${If} $UpdateMode != 1
-        Delete "$INSTDIR\husicore.dll"
-    ${EndIf}
     File "/oname=LICENSE" "__HUSI_LICENSE_FILE__"
     File "/oname=desktop-java-opts.conf.template" "__HUSI_JAVA_OPTS_FILE__"
     File "/oname=desktop-app-args.conf.template" "__HUSI_APP_ARGS_FILE__"
@@ -190,9 +186,14 @@ Section "$(InstallSectionName)"
     ; Bundled Java runtime, empty unless this is a JBR package.
 __HUSI_RUNTIME_INSTALL__
 
+    IfErrors extractionFailed
     ${If} $UpdateMode == 1
-        IfErrors updateExtractionFailed
         Call applyUpdate
+    ${EndIf}
+    Call checkInstalledCore
+    ${If} $UpdateMode != 1
+        ; Remove the legacy DLL only after the new core has been verified.
+        Delete "$INSTDIR\husicore.dll"
     ${EndIf}
     Call installCoreService
 
@@ -239,8 +240,8 @@ __HUSI_RUNTIME_INSTALL__
     ; URL scheme registration
 __HUSI_URL_SCHEME_REGISTRY__
     Goto installationFinished
-updateExtractionFailed:
-    MessageBox MB_OK|MB_ICONSTOP "The update could not be staged. The installed files were not replaced."
+extractionFailed:
+    MessageBox MB_OK|MB_ICONSTOP "Не удалось записать файлы ShiftVPS. Закройте приложение и запустите установщик ещё раз." /SD IDOK
     Abort
 installationFinished:
 SectionEnd
@@ -390,6 +391,18 @@ Function applyUpdate
     CopyFiles /SILENT "$PayloadDir\*" "$INSTDIR"
     ${If} ${Errors}
         MessageBox MB_OK|MB_ICONSTOP "The update could not replace the installed files. Recovery will now be attempted."
+        Abort
+    ${EndIf}
+FunctionEnd
+
+Function checkInstalledCore
+    DetailPrint "Проверка запуска ShiftVPS…"
+    SetOutPath "$INSTDIR"
+    nsExec::ExecToLog /TIMEOUT=45000 '"$INSTDIR\${APP_NAME}.exe" --check-core'
+    Pop $0
+    ${If} $0 != 0
+        DetailPrint "ShiftVPS core check failed ($0)."
+        MessageBox MB_OK|MB_ICONSTOP "Не удалось запустить ShiftVPS. Обратитесь в поддержку." /SD IDOK
         Abort
     ${EndIf}
 FunctionEnd

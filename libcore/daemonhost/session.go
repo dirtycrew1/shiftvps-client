@@ -3,7 +3,6 @@ package daemonhost
 import (
 	"context"
 	"os"
-	"path/filepath"
 
 	"github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/log"
@@ -18,8 +17,8 @@ import (
 type SessionOptions struct {
 	// WorkingDir holds plugin files and defaults the socket path.
 	WorkingDir string
-	// SocketPath is the UDS path for the gRPC server. Empty means
-	// WorkingDir/api.sock.
+	// SocketPath is the UDS path or the Windows session pipe for the gRPC
+	// server. Empty means WorkingDir/api.sock.
 	SocketPath string
 	// Version is the husi version string reported by GetDaemonInfo / GetVersion.
 	Version string
@@ -53,12 +52,7 @@ func (h *SessionHost) Run(ctx context.Context) error {
 	if err := os.MkdirAll(workingDir, 0o700); err != nil {
 		return E.Cause(err, "create working directory")
 	}
-	socketPath := h.options.SocketPath
-	if socketPath == "" {
-		socketPath = coresvc.SocketPath(workingDir)
-	} else if !filepath.IsAbs(socketPath) {
-		socketPath = filepath.Join(workingDir, socketPath)
-	}
+	socketPath := sessionEndpoint(workingDir, h.options.SocketPath)
 
 	version := h.options.Version
 	if version == "" {
@@ -99,7 +93,7 @@ func (h *SessionHost) Run(ctx context.Context) error {
 	}
 	daemonSvc.host = host
 
-	if err := host.Start(socketPath); err != nil {
+	if err := startSessionEndpoint(host, socketPath); err != nil {
 		_ = host.Close()
 		_ = daemonSvc.plugins.Close()
 		return E.Cause(err, "start host")

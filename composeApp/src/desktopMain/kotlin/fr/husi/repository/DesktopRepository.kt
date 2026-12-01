@@ -1,8 +1,10 @@
 package fr.husi.repository
 
 import fr.husi.ktx.invariantDirectoryPathString
+import fr.husi.platform.PlatformInfo
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.util.UUID
 
 fun resolveDesktopRepository(): DesktopRepository = resolveRepository() as DesktopRepository
 
@@ -30,10 +32,8 @@ open class DesktopRepository(
     }
 
     /**
-     * Where this instance's session host keeps its socket and its plugin files.
-     * A session host deletes and rebinds the socket it is given, so two
-     * instances pointed at one directory would steal each other's host and tear
-     * it down on exit: a secondary instance gets a private directory instead.
+     * Where this instance's session host keeps plugin files and, on Unix, the
+     * socket. Secondary instances own a private directory.
      */
     val coreRunDir: File by lazy {
         val dir = instanceId?.let { coreDir.resolve(INSTANCE_DIR_NAME).resolve(it) } ?: coreDir
@@ -41,15 +41,13 @@ open class DesktopRepository(
     }
 
     /**
-     * Base path [fr.husi.core.KurpcCoreClient] dials (`…/core/` → `api.sock`).
-     * Mutable so [CoreHostController] can point at the system daemon socket
-     * parent (`/var/run/husi`) when a privileged daemon is live.
+     * Directory or Windows pipe that the core client dials. The controller can
+     * point it at the daemon endpoint while a privileged daemon is live.
      */
     @Volatile
     private var coreSocketBasePathOverride: String? = null
 
-    val sessionSocketBasePath: String
-        get() = coreRunDir.invariantDirectoryPathString()
+    val sessionSocketBasePath: String by lazy { newSessionEndpoint(coreRunDir) }
 
     fun releaseCoreRunDir() {
         if (instanceId == null) return
@@ -142,5 +140,15 @@ open class DesktopRepository(
         private const val INSTANCE_DIR_NAME = "instances"
 
         fun currentInstanceId(): String = ProcessHandle.current().pid().toString()
+    }
+}
+
+internal fun newSessionEndpoint(directory: File): String {
+    return if (PlatformInfo.isWindows) {
+        // A per-instance name avoids collisions and does not expose a predictable pipe.
+        val id = UUID.randomUUID().toString().replace("-", "")
+        """\\.\pipe\shiftvps-session-$id"""
+    } else {
+        directory.invariantDirectoryPathString()
     }
 }
